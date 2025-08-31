@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tallfamilier: + eller − (frekvensmål – endelig bugfix)</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#0f172a; --card:#111827; --text:#e5e7eb; --muted:#9aa3b2;
+    --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --bar:#1f2937; --ring:#334155; --hl:#eab308;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:radial-gradient(1600px 600px at 50% -20%, #1e293b33, transparent 50%), var(--bg);
+    color:var(--text); font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.35;
+  }
+  .wrap{ max-width:1180px; margin:0 auto; padding:14px; display:grid; gap:14px; }
+
+  .errbar{display:none; background:#7f1d1d; color:#fecaca; border:1px solid #ef4444; padding:8px 10px; border-radius:10px;}
+  .errbar.show{display:block}
+
+  .top{ display:grid; gap:12px; grid-template-columns: 1.1fr 2.1fr 1.1fr; align-items:start; }
+  @media (max-width:1100px){ .top{ grid-template-columns: 1fr 1fr; } }
+  @media (max-width:760px){ .top{ grid-template-columns: 1fr; } }
+
+  .card{ background:rgba(17,24,39,.9); border:1px solid var(--ring); border-radius:14px; padding:12px 14px; }
+  @media (max-width:760px){ .controls{ position:sticky; top:env(safe-area-inset-top, 0px); z-index:20; } }
+
+  .stats{ display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:8px; }
+  .stat .label{font-size:12px; color:#9aa3b2}
+  .stat .val{font-size:20px; font-weight:700}
+  .pers{ margin-top:6px; font-size:13px; color:#cbd5e1; }
+  .pers b{ color:#fcd34d }
+
+  .row{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .chipgroup{ display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+  .chip{ border:1px solid var(--ring); background:#0b1223; color:#e5e7eb; border-radius:999px; padding:6px 10px; cursor:pointer; font-weight:700; }
+  .chip.active{ border-color:var(--ok); box-shadow:0 0 0 2px #09321b inset; }
+  .caps{ font-variant:all-small-caps; letter-spacing:.5px; color:#9aa3b2 }
+
+  .controls{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:flex-end }
+  .btn{ background:#0b1223; color:var(--text); border:1px solid var(--ring);
+        padding:10px 14px; border-radius:12px; font-weight:700; cursor:pointer;
+        transition:transform .04s ease, background .2s, border-color .2s; }
+  .btn:active{ transform:translateY(1px) scale(.99) }
+  .btn.primary{ border-color:var(--ok) }
+  .btn.warn{ border-color:var(--warn) }
+  .btn.stop{ border-color:var(--err) }
+
+  .timer{ display:grid; gap:8px; }
+  .time-row{ display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .time-big{ font-variant-numeric:tabular-nums; font-size:26px; font-weight:800 }
+  .progress{ height:12px; background:var(--bar); border-radius:999px; overflow:hidden; outline:1px solid #334155 }
+  .bar{ height:100%; width:0%; background:linear-gradient(90deg,#22c55e,#16a34a); transition:width .2s ease }
+
+  .stage{ position:relative; min-height:210px; display:flex; align-items:center; justify-content:center; text-align:center;
+          background:radial-gradient(1200px 300px at 50% -40%, #22c55e1f, transparent 60%); overflow:hidden; padding:8px; }
+  .eq{ font-size:clamp(28px, 6vw, 70px); line-height:1.08; user-select:none; word-break:break-word }
+  .num{ display:inline-block; min-width:1.2em }
+  .signbox{ display:inline-flex; align-items:center; justify-content:center;
+            width:1.2em; height:1.2em; margin:0 .12em; border-radius:10px;
+            border:3px solid #374151; font-weight:900; transform:translateY(-2px);
+            box-shadow:0 1px 0 rgba(0,0,0,.3) inset; }
+  .signbox.ok{ border-color:var(--ok); background:#063019; color:#a7f3d0; }
+  .signbox.err{ border-color:var(--err); background:#3b0a0a; color:#fecaca; }
+  .fade{ animation:fade .28s ease }
+  @keyframes fade{ from{opacity:0; transform:translateY(5px)} to{opacity:1; transform:translateY(0)} }
+
+  .flash{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; font-size:clamp(36px,7vw,88px); opacity:0; }
+  .flash.show{ animation:flashPop .45s ease; }
+  @keyframes flashPop{ 0%{opacity:0; transform:scale(.8)} 20%{opacity:1; transform:scale(1)} 100%{opacity:0; transform:scale(1.2)} }
+  .flash.ok{ color:#86efac }
+  .flash.bolt{ color:#facc15; text-shadow:0 0 18px #f59e0b55 }
+
+  .answers{ display:flex; justify-content:center; gap:12px; margin-top:8px; flex-wrap:wrap }
+  .answer-btn{ font-size:clamp(24px, 4vw, 42px); font-weight:900; letter-spacing:.5px;
+               background:#0b1223; color:#e5e7eb; border:2px solid var(--ring);
+               padding:.35em .75em; border-radius:14px; cursor:pointer; }
+  .answer-btn.primary{ border-color:var(--ok) }
+  .answer-btn.wrong{ border-color:var(--err); color:#fecaca }
+
+  .hint{ text-align:center; color:#9aa3b2; font-size:13px; margin-top:6px }
+
+  table{ width:100%; border-collapse: collapse; font-size:14px; background:#0b1223; border-radius:12px; overflow:hidden; }
+  thead th{ text-align:left; padding:10px; background:#0f172a; color:#cbd5e1; border-bottom:1px solid #22314a; position:sticky; top:0; z-index:1 }
+  tbody td{ padding:8px 10px; border-bottom:1px solid #1f2a3d; }
+  tbody tr:last-child td{ border-bottom:none; }
+  .rpm-strong{ font-weight:800; color:#fcd34d; }
+  .bank{ font-weight:700; color:#86efac; }
+  .right{ text-align:right; }
+
+  .hidden-input{ position:fixed; left:-9999px; top:-9999px; opacity:0 }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div id="errbar" class="errbar"></div>
+
+  <div class="top">
+    <!-- Stats / pers / mål -->
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div class="label">Bank (samlet)</div><div id="bankTotal" class="val">0</div></div>
+        <div class="stat"><div class="label">Riktige (nåværende)</div><div id="correct" class="val">0</div></div>
+        <div class="stat"><div class="label">Mitt frekvensmål (nå)</div><div id="rpm" class="val">0.0</div></div>
+      </div>
+      <div class="pers">Pers RPM: <b id="bestRpm">0.0</b></div>
+      <div id="goalBox" class="row" style="background:#0b1223; border:1px dashed #334155; padding:8px 10px; border-radius:12px;">
+        <span>Mål (riktige/min):</span>
+        <input id="goalInput" type="number" min="1" max="200" step="1" style="width:110px; background:#0b1223; color:#e5e7eb; border:1px solid #334155; border-radius:8px; padding:6px 8px;">
+        <span id="goalState" style="display:none; color:#16a34a; font-weight:800">🎯 Mål nådd!</span>
+      </div>
+    </div>
+
+    <!-- Varighet (nedtelling er fast 3s og skjult) -->
+    <div class="card timer">
+      <div class="time-row">
+        <div class="row">
+          <span class="caps">omgang</span>
+          <div id="durChips" class="chipgroup" role="group" aria-label="Omgangslengde">
+            <button class="chip" data-dur="10">10 s</button>
+            <button class="chip" data-dur="30">30 s</button>
+            <button class="chip active" data-dur="60">1 min</button>
+            <button class="chip" data-dur="120">2 min</button>
+          </div>
+        </div>
+        <div class="time-big" id="timeLeft">01:00</div>
+      </div>
+      <div class="progress"><div id="timeBar" class="bar"></div></div>
+      <div class="row">
+        <span class="caps">nivå</span>
+        <div id="levelChips" class="chipgroup" role="group" aria-label="Nivå">
+          <button class="chip active" data-level="1" title="Summene: 2,3,4,5,6">Lv1</button>
+          <button class="chip" data-level="2" title="Summene: 7,8,9,10,11">Lv2</button>
+          <button class="chip" data-level="3" title="Summene: 12,13,14,15,16">Lv3</button>
+          <button class="chip" data-level="4" title="Summene: 16,17,18,19,20">Lv4</button>
+        </div>
+        <span id="levelInfo" class="caps" style="opacity:.9"></span>
+      </div>
+    </div>
+
+    <!-- Start/stop/reset -->
+    <div class="card controls">
+      <button id="startBtn" class="btn primary">Start (Enter)</button>
+      <button id="pauseBtn" class="btn warn">Pause / Fortsett (Space)</button>
+      <button id="stopBtn" class="btn stop">Stopp (S)</button>
+      <button id="resetBtn" class="btn stop" title="Slett alle lagrede resultater">Slett alt</button>
+    </div>
+  </div>
+
+  <!-- Oppgave / signboks -->
+  <div id="stage" class="card stage">
+    <div id="eq" class="eq">Velg <b>nivå</b> og trykk <b>Start</b></div>
+    <div id="flashOk" class="flash ok">✓</div>
+    <div id="flashBolt" class="flash bolt">⚡</div>
+  </div>
+
+  <!-- Svar-knapper + hint -->
+  <div class="card">
+    <div class="answers">
+      <button id="btnPlus" class="answer-btn primary" aria-label="Pluss">+</button>
+      <button id="btnMinus" class="answer-btn" aria-label="Minus">−</button>
+    </div>
+    <div class="hint">
+      Taster: <b>p</b>/<b>+</b>/<b>=</b> for pluss · <b>m</b>/<b>-</b>/<b>_</b>/<b>−</b> for minus ·
+      <b>Enter</b> start · <b>Space</b> pause · <b>S</b> stopp
+    </div>
+  </div>
+
+  <!-- Bonus-oversikt -->
+  <div class="card">
+    <div style="font-weight:800; margin-bottom:8px;">Hastighet → Ekstrapoeng</div>
+    <div style="display:grid; gap:8px; grid-template-columns: repeat(2, minmax(0,1fr));">
+      <div class="row" style="display:flex;justify-content:space-between;gap:10px;background:#0b1223;border:1px dashed #334155;border-radius:12px;padding:8px 10px;">
+        <span>≥ <b style="color:#eab308">10</b> riktige/min</span><span>+ <b style="color:#eab308">10</b> poeng</span>
+      </div>
+      <div class="row" style="display:flex;justify-content:space-between;gap:10px;background:#0b1223;border:1px dashed #334155;border-radius:12px;padding:8px 10px;">
+        <span>&gt; <b style="color:#eab308">20</b> riktige/min</span><span>+ <b style="color:#eab308">30</b> poeng</span>
+      </div>
+      <div class="row" style="display:flex;justify-content:space-between;gap:10px;background:#0b1223;border:1px dashed #334155;border-radius:12px;padding:8px 10px;">
+        <span>&gt; <b style="color:#eab308">30</b> riktige/min</span><span>+ <b style="color:#eab308">50</b> poeng</span>
+      </div>
+      <div class="row" style="display:flex;justify-content:space-between;gap:10px;background:#0b1223;border:1px dashed #334155;border-radius:12px;padding:8px 10px;">
+        <span>&gt; <b style="color:#eab308">40</b> riktige/min</span><span>+ <b style="color:#eab308">70</b> poeng</span>
+      </div>
+      <div class="row" style="display:flex;justify-content:space-between;gap:10px;background:#0b1223;border:1px dashed #334155;border-radius:12px;padding:8px 10px;">
+        <span>&gt; <b style="color:#eab308">50</b> riktige/min</span><span>+ <b style="color:#eab308">100</b> poeng</span>
+      </div>
+      <div class="row" style="display:flex;justify-content:space-between;gap:10px;background:#0b1223;border:1px dashed #334155;border-radius:12px;padding:8px 10px;">
+        <span>&gt; <b style="color:#eab308">60</b> riktige/min</span><span>+ <b style="color:#eab308">200</b> poeng</span>
+      </div>
+    </div>
+    <div class="hint">Bank per omgang = gulv(RPM) + bonus (over)</div>
+  </div>
+
+  <!-- Resultatliste -->
+  <div class="card">
+    <div style="font-weight:800; margin-bottom:8px;">Resultatliste (alle omganger)</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Tidspunkt</th>
+          <th class="right">Riktige</th>
+          <th class="right">Feil</th>
+          <th class="right">Økt (s)</th>
+          <th class="right rpm-strong">RPM (flyt)</th>
+          <th class="right">Bonus</th>
+          <th class="right">Bank +</th>
+          <th class="right">Bank (sum)</th>
+        </tr>
+      </thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+  </div>
+
+</div>
+
+<!-- Fast (skjult) nedtelling 3s -->
+<div id="overlay" class="overlay" style="position:fixed; inset:0; display:none; place-items:center; background:rgba(2,6,23,.65); z-index:100; backdrop-filter: blur(3px);">
+  <div id="count" class="count" style="font-size:clamp(42px, 10vw, 120px); font-weight:900;">3</div>
+</div>
+<input id="hiddenInput" class="hidden-input" autocomplete="off">
+
+<script>
+/* ---------- Fail-safe ---------- */
+window.onerror = function(msg){ const b=document.getElementById('errbar'); b.textContent='Feil i skript: '+msg; b.classList.add('show'); };
+
+/* ---------- Utils ---------- */
+function normOp(sym){ if(sym==='−'||sym==='_') return '-'; if(sym==='+') return '+'; if(sym==='-') return '-'; return sym; }
+function shuffle(arr){ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]]; } }
+function fmtTime(s){ s=Math.max(0,Math.ceil(s)); const m=String(Math.floor(s/60)).padStart(2,'0'); const r=String(s%60).padStart(2,'0'); return `${m}:${r}`; }
+function nowStamp(){ const d=new Date(), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+
+/* ---------- Bonus-tabell ---------- */
+function bonusForRPM(rpm){
+  if(rpm > 60) return 200;
+  if(rpm > 50) return 100;
+  if(rpm > 40) return 70;
+  if(rpm > 30) return 50;
+  if(rpm > 20) return 30;
+  if(rpm >= 10) return 10;
+  return 0;
+}
+
+/* ---------- Tallfamilier ---------- */
+function buildAllItems(){
+  const items=[];
+  for(let c=2;c<=20;c++){
+    for(let a=1;a<=Math.floor(c/2);a++){
+      const b=c-a; if(a<=b){
+        items.push({op:'+', pattern:[a,b,c], group:c});
+        items.push({op:'+', pattern:[b,a,c], group:c});
+        items.push({op:'-', pattern:[c,a,b], group:c});
+        items.push({op:'-', pattern:[c,b,a], group:c});
+      }
+    }
+  }
+  return items;
+}
+
+/* ---------- Lagring ---------- */
+const STORE_KEY='tallfamilier_frekvensmaal_fix_endelig_v1';
+function loadStore(){
+  try{
+    const raw=localStorage.getItem(STORE_KEY);
+    if(!raw) return { bankTotal:0, bestRPM:0, goalRPM:null, results:[] };
+    const o=JSON.parse(raw);
+    return { bankTotal:+(o.bankTotal||0), bestRPM:+(o.bestRPM||0),
+             goalRPM:(o.goalRPM===null||o.goalRPM===undefined)?null:+o.goalRPM,
+             results:Array.isArray(o.results)?o.results:[] };
+  }catch{ return { bankTotal:0, bestRPM:0, goalRPM:null, results:[] }; }
+}
+function saveStore(){ localStorage.setItem(STORE_KEY, JSON.stringify({ bankTotal, bestRPM, goalRPM, results })); }
+
+/* ---------- Nivåer ---------- */
+const LEVELS = {
+  1: [2,3,4,5,6],
+  2: [7,8,9,10,11],
+  3: [12,13,14,15,16],
+  4: [16,17,18,19,20]
+};
+function levelSumsText(level){ return 'Summene: '+LEVELS[level].join(', '); }
+
+/* ---------- Tilstand ---------- */
+const ALL_ITEMS = buildAllItems();
+let queue=[], idx=0;
+let running=false, paused=false;
+let correct=0, wrong=0;
+
+let sessionDur=60;            // valgt øktlengde
+const countdownDur=3;         // fast 3 sek
+let startMs=0, pauseAccum=0, pauseStart=0, tickTimer=null;
+
+let bankTotal=0, bestRPM=0, goalRPM=null, results=[];
+let lastQuestionAt=0;
+
+/* ---------- DOM ---------- */
+const eqEl=document.getElementById('eq');
+const flashOk=document.getElementById('flashOk');
+const flashBolt=document.getElementById('flashBolt');
+const bankTotalEl=document.getElementById('bankTotal');
+const correctEl=document.getElementById('correct');
+const rpmEl=document.getElementById('rpm');
+const timeLeftEl=document.getElementById('timeLeft');
+const timeBarEl=document.getElementById('timeBar');
+const bestRpmEl=document.getElementById('bestRpm');
+const goalInput=document.getElementById('goalInput');
+const goalBox=document.getElementById('goalBox');
+const goalState=document.getElementById('goalState');
+const startBtn=document.getElementById('startBtn');
+const pauseBtn=document.getElementById('pauseBtn');
+const stopBtn=document.getElementById('stopBtn');
+const resetBtn=document.getElementById('resetBtn');
+const btnPlus=document.getElementById('btnPlus');
+const btnMinus=document.getElementById('btnMinus');
+const overlay=document.getElementById('overlay');
+const countEl=document.getElementById('count');
+const hiddenInput=document.getElementById('hiddenInput');
+const resultsBody=document.getElementById('resultsBody');
+const errbar=document.getElementById('errbar');
+const levelInfo=document.getElementById('levelInfo');
+
+/* ---------- Chips ---------- */
+function activateChip(groupEl, chipEl){
+  [...groupEl.querySelectorAll('.chip')].forEach(c=>c.classList.remove('active'));
+  chipEl.classList.add('active');
+}
+function getActiveDur(){ const el=document.querySelector('#durChips .chip.active'); return el? +el.dataset.dur : 60; }
+function getActiveLevel(){ const el=document.querySelector('#levelChips .chip.active'); return el? +el.dataset.level : 1; }
+
+/* ---------- Tid / RPM ---------- */
+// Aktiv tid beregnes uansett running-status, med pausetid trukket fra.
+function getActiveElapsed(){
+  if(!startMs) return 0;
+  const ref = paused ? pauseStart : Date.now();
+  return ((ref - startMs) - pauseAccum)/1000;
+}
+// RPM i sanntid basert på faktisk aktiv tid
+function currentRPM(){
+  const e = getActiveElapsed();
+  if(e <= 0) return 0;
+  return correct / (e/60);
+}
+// Mål-feedback kun når RPM > mål (strengt større enn)
+function updateGoalUI(rpmVal){
+  const has=(goalRPM!==null && !Number.isNaN(goalRPM));
+  if(!has){ goalState.style.display='none'; goalBox.classList.remove('reached'); return; }
+  const reached = rpmVal > goalRPM;
+  goalState.style.display = reached ? 'inline' : 'none';
+  goalBox.classList.toggle('reached', reached);
+}
+function updateHUD(){
+  const rpmVal=currentRPM();
+  correctEl.textContent=correct;
+  rpmEl.textContent=rpmVal.toFixed(1);
+  bankTotalEl.textContent=bankTotal;
+  bestRpmEl.textContent=bestRPM.toFixed(1);
+
+  const elapsed = Math.min(sessionDur, Math.max(0, getActiveElapsed()));
+  const left=Math.max(0, sessionDur - elapsed);
+  timeLeftEl.textContent=fmtTime(left);
+  timeBarEl.style.width=`${Math.max(0, Math.min(100, (elapsed/sessionDur)*100))}%`;
+
+  levelInfo.textContent = levelSumsText(getActiveLevel());
+  updateGoalUI(rpmVal);
+}
+
+/* ---------- Oppgavevisning ---------- */
+function setEquation(pattern){
+  eqEl.classList.remove('fade'); void eqEl.offsetWidth; eqEl.classList.add('fade');
+  const [x,y,z]=pattern;
+  eqEl.innerHTML=`<span class="num">${x}</span> <span id="signBox" class="signbox"></span> <span class="num">${y}</span> <span>=</span> <span class="num">${z}</span>`;
+  lastQuestionAt=performance.now();
+}
+function setSignVisual(symbol, ok){
+  const box=document.getElementById('signBox'); if(!box) return;
+  box.textContent=symbol||''; box.classList.remove('ok','err'); if(symbol){ box.classList.add(ok?'ok':'err'); }
+}
+function flash(el){ el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
+
+/* ---------- Kø ---------- */
+function buildQueueForLevel(level){
+  const sums = LEVELS[level];
+  const subset = ALL_ITEMS.filter(it => sums.includes(it.group));
+  const bySum = new Map();
+  for(const it of subset){ if(!bySum.has(it.group)) bySum.set(it.group,[]); bySum.get(it.group).push({...it}); }
+  const out=[];
+  for(const s of sums){ const block = bySum.get(s) || []; shuffle(block); out.push(...block); }
+  return out;
+}
+
+/* ---------- Start/Pause/Stopp ---------- */
+function startCountdown(){
+  overlay.style.display='grid';
+  let t=countdownDur; countEl.textContent=t;
+  const iv=setInterval(()=>{ t--; if(t>0){ countEl.textContent=t; } else { countEl.innerHTML='<span style="color:#22c55e">KJØR!</span>'; setTimeout(()=>{ overlay.style.display='none'; clearInterval(iv); beginRun(); },600);} },1000);
+}
+function beginRun(){
+  running=true; paused=false; errbar.classList.remove('show');
+  correct=0; wrong=0; idx=0;
+  sessionDur=getActiveDur();
+  startMs=Date.now(); pauseAccum=0; pauseStart=0;
+  queue=buildQueueForLevel(getActiveLevel());
+  timeBarEl.style.width='0%';
+  nextItem();
+  if(tickTimer) clearInterval(tickTimer);
+  tickTimer=setInterval(()=>{ if(!running||paused) return; updateHUD(); if(getActiveElapsed() >= sessionDur){ finishRun(); } },100);
+}
+function finishRun(){
+  // 1) Mål aktiv tid FØR running settes til false
+  const endRef = paused ? pauseStart : Date.now();
+  const elapsed = Math.min(sessionDur, Math.max(0, (endRef - startMs - pauseAccum)/1000));
+  const rpm = elapsed > 0 ? (correct / (elapsed/60)) : 0;
+
+  // 2) Poeng
+  const base  = Math.floor(rpm);
+  const bonus = bonusForRPM(rpm);
+  const add   = base + bonus;
+
+  // 3) Avslutt økta/oppdater state
+  running = false;
+  clearInterval(tickTimer);
+
+  bankTotal = Math.max(0, (bankTotal|0)) + add;
+  if(rpm > bestRPM) bestRPM = rpm;
+
+  const row={ time:nowStamp(), correct, wrong, dur:Math.round(elapsed), rpm:+rpm.toFixed(1), bonus, add, bankSum:bankTotal };
+  results.unshift(row);
+  renderResults(); saveStore();
+
+  // 4) Oppsummering
+  eqEl.innerHTML=`<div style="font-size:clamp(18px,3vw,32px);line-height:1.25">
+    ✅ Riktige: <b>${correct}</b> · ❌ Feil: <b>${wrong}</b><br>
+    Flyt (RPM): <b style="color:#fcd34d">${rpm.toFixed(1)}</b><br>
+    Bank: +<b>${base}</b> + <b>${bonus}</b> = <b style="color:#86efac">${add}</b><br>
+    <span style="color:#9aa3b2;font-size:13px">Trykk <b>Start</b> for ny omgang</span></div>`;
+  updateHUD();
+}
+function nextItem(){
+  if(idx>=queue.length){ queue = queue.concat(buildQueueForLevel(getActiveLevel())); }
+  setEquation(queue[idx].pattern); hiddenInput.focus({preventScroll:true}); updateHUD();
+}
+
+/* ---------- Resultater ---------- */
+function renderResults(){
+  resultsBody.innerHTML=results.map(r=>`
+    <tr>
+      <td>${r.time}</td>
+      <td class="right">${r.correct}</td>
+      <td class="right">${r.wrong}</td>
+      <td class="right">${r.dur}</td>
+      <td class="right rpm-strong">${r.rpm.toFixed(1)}</td>
+      <td class="right">${r.bonus}</td>
+      <td class="right bank">+${r.add}</td>
+      <td class="right bank">${r.bankSum}</td>
+    </tr>`).join('');
+  bankTotalEl.textContent=bankTotal;
+  bestRpmEl.textContent=bestRPM.toFixed(1);
+}
+
+/* ---------- Svar ---------- */
+function answer(rawSym){
+  if(!running||paused) return;
+  const sym=normOp(rawSym);
+  const it=queue[idx];
+  const ok=(sym===it.op);
+  setSignVisual(sym, ok);
+  if(ok){
+    const dt=(performance.now()-lastQuestionAt)/1000;
+    correct+=1; flash(flashOk); if(dt<=2) flash(flashBolt);
+    idx+=1; setTimeout(nextItem, 80);
+  } else {
+    wrong+=1; (sym==='+'?btnPlus:btnMinus).classList.add('wrong'); setTimeout(()=> (sym==='+'?btnPlus:btnMinus).classList.remove('wrong'),160);
+    setTimeout(()=> setSignVisual('', false), 200);
+  }
+  updateHUD();
+}
+
+/* ---------- Kontroller ---------- */
+function startHandler(){ if(running) return; timeBarEl.style.width='0%'; timeLeftEl.textContent=fmtTime(getActiveDur()); startCountdown(); }
+function pauseHandler(){ if(!running) return; if(!paused){ paused=true; pauseStart=Date.now(); } else { paused=false; pauseAccum+=(Date.now()-pauseStart); hiddenInput.focus({preventScroll:true}); } updateHUD(); }
+function stopHandler(){ if(!running) return; finishRun(); }
+function resetHandler(){
+  if(!confirm('Vil du slette all lagret data? Dette nullstiller bank, pers, mål og resultatliste.')) return;
+  if(running){ running=false; clearInterval(tickTimer); }
+  bankTotal=0; bestRPM=0; goalRPM=null; results=[]; correct=0; wrong=0; idx=0; pauseAccum=0; pauseStart=0; startMs=0;
+  localStorage.removeItem(STORE_KEY); resultsBody.innerHTML=''; goalInput.value='';
+  eqEl.innerHTML='Klar for ny omgang – velg nivå og trykk <b>Start</b>!'; updateHUD();
+}
+
+/* ---------- Bindinger ---------- */
+document.getElementById('durChips').addEventListener('click', (e)=>{
+  const btn=e.target.closest('.chip'); if(!btn) return;
+  activateChip(document.getElementById('durChips'), btn);
+  if(!running){ timeLeftEl.textContent=fmtTime(+btn.dataset.dur); timeBarEl.style.width='0%'; }
+});
+document.getElementById('levelChips').addEventListener('click', (e)=>{
+  const btn=e.target.closest('.chip'); if(!btn) return; activateChip(document.getElementById('levelChips'), btn);
+  levelInfo.textContent = levelSumsText(+btn.dataset.level);
+});
+
+startBtn.addEventListener('click', startHandler);
+pauseBtn.addEventListener('click', pauseHandler);
+stopBtn .addEventListener('click', stopHandler);
+resetBtn.addEventListener('click', resetHandler);
+
+btnPlus .addEventListener('click', ()=>answer('+'));
+btnMinus.addEventListener('click', ()=>answer('-'));
+
+document.addEventListener('keydown', (e)=>{
+  const k=e.key;
+  if(k==='Enter'){ e.preventDefault(); startHandler(); return; }
+  if(k===' ' || k==='Spacebar'){ e.preventDefault(); pauseHandler(); return; }
+  if(k==='s'||k==='S'){ e.preventDefault(); stopHandler(); return; }
+  if(!running || paused) return;
+  if(k==='p'||k==='P'||k==='+'||k==='='){ e.preventDefault(); answer('+'); return; }
+  if(k==='m'||k==='M'||k==='-'||k==='_'||k==='−'){ e.preventDefault(); answer('-'); return; }
+});
+
+/* ---------- Init ---------- */
+(function init(){
+  try{
+    const store=loadStore();
+    bankTotal=store.bankTotal; bestRPM=store.bestRPM; goalRPM=store.goalRPM; results=store.results;
+    if(goalRPM!==null) goalInput.value=goalRPM;
+    document.querySelector('#levelChips .chip.active').title = levelSumsText(1);
+    levelInfo.textContent = levelSumsText(1);
+    renderResults();
+    hiddenInput.setAttribute('aria-hidden','true'); hiddenInput.focus({preventScroll:true});
+    timeLeftEl.textContent=fmtTime(getActiveDur()); updateHUD();
+  }catch(e){ const b=document.getElementById('errbar'); b.textContent='Feil ved init: '+e.message; b.classList.add('show'); }
+})();
+
+/* ---------- Mål lagring ---------- */
+goalInput.addEventListener('change', ()=>{
+  const v=goalInput.value.trim();
+  goalRPM = v===''? null : Math.max(1, Math.min(200, Math.floor(+v)));
+  if(goalRPM===null) goalInput.value=''; else goalInput.value = goalRPM;
+  saveStore(); updateHUD();
+});
+</script>
+</body>
+</html>
